@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 import config as config_module
 import port_utils
+import startup
 from spotify_client import SpotifyController
 from hotkey_manager import register_all, shutdown as shutdown_hotkeys
 from tray import TrayIcon
@@ -64,6 +65,13 @@ def main():
     required for Tkinter to function correctly on Windows.
     """
     app_config = config_module.load_config()
+    if app_config["start_on_boot"]:
+        # Refreshes the saved path in case Keyify.exe moved, and repairs the
+        # broken path that versions up to 1.0 saved.
+        try:
+            startup.set_start_on_boot(True)
+        except OSError as e:
+            print(f"Could not update the Windows startup entry: {e}")
 
     settings_window_ref = {"window": None}
     tray_icon_ref = {"tray": None}
