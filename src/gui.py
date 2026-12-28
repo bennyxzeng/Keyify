@@ -36,14 +36,12 @@ class SettingsWindow(tk.Tk):
     dict and re-registers hotkeys whenever a change is saved.
     """
 
-    def __init__(self, config, get_controller, on_hide_to_tray):
+    def __init__(self, config, connection, on_hide_to_tray):
         """
         Purpose: Builds the full settings window layout.
         Parameters:
             config (dict) — current app config (mutated in place, then saved).
-            get_controller (callable) — function that returns a live, valid
-                SpotifyController (creating one lazily if credentials were
-                just entered), or None if credentials are still missing.
+            connection (SpotifyConnection) — logs in and re-registers hotkeys.
             on_hide_to_tray (callable) — called instead of destroying the window
                 when the user clicks the window's close (X) button, per the
                 requirement that closing the window doesn't quit the app.
@@ -51,7 +49,7 @@ class SettingsWindow(tk.Tk):
         """
         super().__init__()
         self.config_data = config
-        self.get_controller = get_controller
+        self.connection = connection
         self.title("Keyify Settings")
         self.geometry("480x560")
         self.resizable(False, False)
@@ -66,7 +64,7 @@ class SettingsWindow(tk.Tk):
         self._build_action_buttons()
 
     def _build_credentials_section(self):
-        """Purpose: Client ID/Secret entry fields, pre-filled from saved config."""
+        """Purpose: Client ID entry field, pre-filled from saved config."""
         frame = ttk.LabelFrame(self, text="Spotify Developer Credentials")
         frame.pack(fill="x", padx=10, pady=8)
 
@@ -74,9 +72,9 @@ class SettingsWindow(tk.Tk):
         self.client_id_var = tk.StringVar(value=self.config_data["client_id"])
         ttk.Entry(frame, textvariable=self.client_id_var, width=40).grid(row=0, column=1, padx=5)
 
-        ttk.Label(frame, text="Client Secret:").grid(row=1, column=0, sticky="w", padx=5, pady=4)
-        self.client_secret_var = tk.StringVar(value=self.config_data["client_secret"])
-        ttk.Entry(frame, textvariable=self.client_secret_var, width=40, show="*").grid(row=1, column=1, padx=5)
+        ttk.Label(frame, text="Spotify opens in your browser to log in the first time.").grid(
+            row=1, column=1, sticky="w", padx=5, pady=(0, 4)
+        )
 
     def _build_keybinds_section(self):
         """
@@ -126,7 +124,8 @@ class SettingsWindow(tk.Tk):
         ttk.Button(frame, text="Reset Keybinds to Default", command=self._reset_defaults).pack(
             side="left"
         )
-        ttk.Button(frame, text="Save Settings", command=self._save_settings).pack(side="right")
+        self.save_button = ttk.Button(frame, text="Save Settings", command=self._save_settings)
+        self.save_button.pack(side="right")
 
     def _start_capture(self, action_name):
         """
@@ -211,35 +210,53 @@ class SettingsWindow(tk.Tk):
         config_module.reset_keybinds_to_default(self.config_data)
         for action_name, var in self._keybind_vars.items():
             var.set(self.config_data["keybinds"][action_name])
-        controller = self.get_controller()
-        if controller is not None:
-            hotkey_manager.register_all(self.config_data, controller)
+        self.connection.refresh_hotkeys()
         messagebox.showinfo("Keyify", "Keybinds reset to default.")
 
     def _save_settings(self):
         """
         Purpose: Writes all current GUI field values back into config_data,
         persists to disk, applies the start-on-boot registry change, and
-        re-registers hotkeys so changes take effect immediately.
-        Returns: None.
+        reconnects so changes take effect immediately.
+        Explanation: Connecting may wait for a browser login, so it runs in the
+        background and the window stays usable.
         """
         self.config_data["client_id"] = self.client_id_var.get().strip()
-        self.config_data["client_secret"] = self.client_secret_var.get().strip()
         self.config_data["start_on_boot"] = self.start_on_boot_var.get()
         self.config_data["start_minimized"] = self.start_minimized_var.get()
 
         config_module.save_config(self.config_data)
         startup.set_start_on_boot(self.config_data["start_on_boot"])
 
-        controller = self.get_controller()
-        if controller is not None:
-            hotkey_manager.register_all(self.config_data, controller)
-        else:
+        if not self.config_data["client_id"]:
             messagebox.showwarning(
-                "Keyify",
-                "Settings saved, but hotkeys were not activated — "
-                "please double-check your Client ID and Client Secret."
+                "Keyify", "Settings saved, but hotkeys need a Spotify Client ID to work."
             )
             return
 
-        messagebox.showinfo("Keyify", "Settings saved.")
+        self.connection.refresh_hotkeys()  # New keybinds work without waiting to connect.
+        self.save_button.config(text="Cancel Login", command=self._cancel_login)
+        self.connection.save_and_connect(
+            self.config_data["client_id"],
+            on_done=lambda error: self.after(0, self._on_connect_done, error),
+        )
+
+    def _cancel_login(self):
+        """Purpose: Lets the user correct a wrong Client ID without waiting for the timeout."""
+        self.save_button.config(text="Cancelling...", state="disabled")
+        self.connection.cancel_login()
+
+    def _on_connect_done(self, error):
+        """
+        Purpose: Reports the result of Save Settings.
+        Parameters: error (str or None) — why connecting failed, if it did.
+        """
+        self.save_button.config(
+            text="Save Settings", command=self._save_settings, state="normal"
+        )
+        if error is None:
+            messagebox.showinfo("Keyify", "Settings saved.")
+        else:
+            messagebox.showwarning(
+                "Keyify", f"Settings saved, but Keyify isn't connected to Spotify.\n\n{error}"
+            )

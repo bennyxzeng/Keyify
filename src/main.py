@@ -3,8 +3,9 @@ main.py — Keyify entry point. Wires together config, Spotify auth, hotkeys,
 the tray icon, and the settings window.
 
 Purpose: The only file run directly (or compiled by Nuitka into Keyify.exe).
-Documentation: Startup flow: load config -> authenticate with Spotify ->
-register hotkeys -> start tray icon -> optionally show settings window.
+Documentation: Startup flow: stop if already running -> load config ->
+start tray icon -> build settings window -> connect to Spotify in the
+background -> register hotkeys.
 Maintenance: This file should stay thin — all real logic lives in the
 dedicated modules it imports.
 """
@@ -16,9 +17,10 @@ import threading
 sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 import config as config_module
-import port_utils
+import login
+import single_instance
 import startup
-from spotify_client import SpotifyController
+from connection import SpotifyConnection
 from hotkey_manager import register_all, shutdown as shutdown_hotkeys
 from tray import TrayIcon
 from gui import SettingsWindow
@@ -64,72 +66,47 @@ def main():
     run() call blocks; Tkinter's mainloop owns the main thread, which is
     required for Tkinter to function correctly on Windows.
     """
+    if not single_instance.is_first_copy():
+        if "--minimized" not in sys.argv:  # Stay silent when Windows started it.
+            single_instance.tell_user_already_running()
+        return
+
     app_config = config_module.load_config()
+    if app_config["start_on_boot"]:
+        # Refreshes the saved path in case Keyify.exe moved, and repairs the
+        # broken path that v1.0.1 and earlier saved.
+        try:
+            startup.set_start_on_boot(True)
+        except OSError as e:
+            print(f"Could not update the Windows startup entry: {e}")
 
     settings_window_ref = {"window": None}
     tray_icon_ref = {"tray": None}
-    controller_holder = {"controller": None}
+    login.delete_legacy_token()
 
     def notify(message):
         """Purpose: Routes error/status messages to the tray balloon notification."""
         if tray_icon_ref.get("tray"):
-            tray_icon_ref["tray"].notify(message)
+            try:
+                tray_icon_ref["tray"].notify(message)
+            except Exception as e:
+                print(f"Could not show notification '{message}': {e}")
 
-    def ensure_controller():
-        """
-        Purpose: Lazily creates the SpotifyController the first time valid
-        credentials exist, and reuses it afterward.
-        Parameters: None.
-        Returns: SpotifyController or None — None if credentials are still
-        missing/empty (e.g. first run before the user has saved anything).
-
-        Explanation: This is the fix for the bug where controller was frozen
-        as None at startup if no credentials existed yet. The GUI calls this
-        every time Save Settings is clicked, so a controller gets created the
-        MOMENT valid credentials are entered, without requiring an app restart.
-        If credentials change (e.g. user re-enters a different Client ID), we
-        also rebuild the controller so it picks up the new credentials.
-        """
-        client_id = app_config["client_id"]
-        client_secret = app_config["client_secret"]
-        if not client_id or not client_secret:
-            return None
-
-        existing = controller_holder["controller"]
-        if existing is not None and getattr(existing, "_client_id", None) == client_id:
-            return existing
-
-        port = port_utils.find_available_port()
-        app_config["redirect_port"] = port
-        try:
-            new_controller = SpotifyController(
-                client_id=client_id,
-                client_secret=client_secret,
-                redirect_port=port,
-                notify_callback=notify,
-            )
-        except Exception:
-            # Authentication failed (bad credentials, user closed the browser
-            # login, network issue, etc). We print the FULL traceback here so
-            # it is visible in the console-mode debug build -- without this,
-            # the error was being caught and silently discarded, making the
-            # console appear blank even though a real error was occurring.
-            import traceback
-            print("=" * 60)
-            print("Spotify authentication failed with the following error:")
-            traceback.print_exc()
-            print("=" * 60)
-            sys.stdout.flush()
-            return None
-        new_controller._client_id = client_id
-        controller_holder["controller"] = new_controller
-        return new_controller
-
-    controller = ensure_controller()
-    if controller is not None:
+    def register_hotkeys(controller):
+        """Purpose: Points the current keybinds at a newly connected controller."""
         register_all(app_config, controller, on_conflict_error=lambda a, k: notify(
             f"Could not register hotkey '{k}' for {a} — it may be in use by another app."
         ))
+
+    def ask_for_login():
+        """
+        Purpose: Brings up Settings when only a browser login can help. Opening
+        the browser unprompted would be confusing while Windows is starting.
+        """
+        settings_window_ref["window"].after(0, show_settings)
+        notify("Please log in to Spotify: open Settings and click Save Settings.")
+
+    connection = SpotifyConnection(notify, register_hotkeys, shutdown_hotkeys, ask_for_login)
 
     def show_settings():
         """Purpose: Opens (or focuses) the Tkinter settings window from the tray menu."""
@@ -160,15 +137,15 @@ def main():
         tray_thread.start()
 
     # Build the single Tkinter root window ONCE, up front, on the main thread.
-    # ensure_controller (not a fixed controller instance) is passed down so
-    # the GUI can always get a fresh/valid controller when Save is clicked.
-    root = SettingsWindow(app_config, ensure_controller, on_hide_to_tray=window_hide)
+    root = SettingsWindow(app_config, connection, on_hide_to_tray=window_hide)
     settings_window_ref["window"] = root
 
     start_minimized = "--minimized" in sys.argv or app_config["start_minimized"]
     if start_minimized:
         root.withdraw()
 
+    # Runs once the main loop is up, so background threads can use root.after().
+    root.after(0, connection.start, app_config["client_id"])
     root.mainloop()
 
 

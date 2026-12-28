@@ -1,20 +1,50 @@
 """
-startup.py — Manages the "Start Keyify on Windows boot" toggle via the
+startup.py — Manages the "Start Keyify when Windows starts" toggle via the
 Windows Registry Run key.
 
 Purpose: Adds/removes a single registry value so Keyify launches automatically
 when Windows starts, without leaving stray shortcut files behind.
 Documentation: Uses HKEY_CURRENT_USER so no admin rights are required.
-Maintenance: If Keyify.exe's install location changes, RUN_KEY_VALUE must
-point to the correct final path (handled automatically via sys.executable
-when running as a compiled Nuitka exe).
+Maintenance: Do NOT use sys.executable for the path. Keyify.exe is a Nuitka
+onefile build: it unpacks itself into a temporary folder on every run, and
+sys.executable points into that folder, which is gone by the next boot.
 """
 
+import os
 import sys
 import winreg
 
 RUN_KEY_PATH = r"Software\Microsoft\Windows\CurrentVersion\Run"
 RUN_KEY_NAME = "Keyify"
+
+
+def _compiled_exe_path(containing_dir, argv0):
+    """
+    Purpose: Works out where the real Keyify.exe is.
+    Parameters:
+        containing_dir (str) — folder holding the .exe, as reported by Nuitka.
+        argv0 (str) — the name Keyify was launched with; from a terminal this
+            can be just "Keyify", without a folder or ".exe".
+    Returns: str — full path to the .exe.
+    """
+    name = os.path.basename(argv0)
+    if not name.lower().endswith(".exe"):
+        name += ".exe"
+    return os.path.join(containing_dir, name)
+
+
+def startup_command():
+    """
+    Purpose: Builds the command Windows should run at login.
+    Returns: str — quoted, so paths containing spaces work.
+    """
+    compiled = globals().get("__compiled__")  # Only defined in Nuitka builds.
+    if compiled is not None:
+        parts = [_compiled_exe_path(compiled.containing_dir, sys.argv[0])]
+    else:
+        main_script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "main.py")
+        parts = [sys.executable, main_script]
+    return " ".join(f'"{part}"' for part in parts) + " --minimized"
 
 
 def set_start_on_boot(enabled):
@@ -23,15 +53,13 @@ def set_start_on_boot(enabled):
     Parameters: enabled (bool) — True to add the registry entry, False to remove it.
     Returns: None.
 
-    Explanation: sys.executable resolves to Keyify.exe's actual path when
-    running as a compiled binary, so this works correctly post-Nuitka build
-    without hardcoding any install path.
+    Explanation: main.py also calls this on every launch while the setting is
+    on, so the saved path is corrected if the user moves Keyify.exe.
     """
     key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY_PATH, 0, winreg.KEY_SET_VALUE)
     try:
         if enabled:
-            exe_path = sys.executable
-            winreg.SetValueEx(key, RUN_KEY_NAME, 0, winreg.REG_SZ, f'"{exe_path}" --minimized')
+            winreg.SetValueEx(key, RUN_KEY_NAME, 0, winreg.REG_SZ, startup_command())
         else:
             try:
                 winreg.DeleteValue(key, RUN_KEY_NAME)
@@ -39,18 +67,3 @@ def set_start_on_boot(enabled):
                 pass  # Already disabled; nothing to remove.
     finally:
         winreg.CloseKey(key)
-
-
-def is_start_on_boot_enabled():
-    """
-    Purpose: Checks whether the registry Run key entry currently exists.
-    Parameters: None.
-    Returns: bool — True if Keyify is registered to start on boot.
-    """
-    try:
-        key = winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY_PATH, 0, winreg.KEY_READ)
-        winreg.QueryValueEx(key, RUN_KEY_NAME)
-        winreg.CloseKey(key)
-        return True
-    except FileNotFoundError:
-        return False

@@ -3,7 +3,7 @@ config.py — Handles loading, saving, and resetting Keyify's persistent setting
 
 Purpose: Centralizes all user-configurable state (keybinds, Spotify credentials,
 startup toggles) so the rest of the app never touches the filesystem directly.
-Documentation: Settings live in %APPDATA%\Keyify\config.json as plaintext JSON.
+Documentation: Settings live in %APPDATA%/Keyify/config.json as plaintext JSON.
 Maintenance: If new settings fields are added later, DEFAULT_CONFIG should be
 updated and load_config() will automatically backfill missing keys on old files.
 """
@@ -26,8 +26,6 @@ CONFIG_PATH = os.path.join(APPDATA_DIR, "config.json")
 # used both on first run and when the user clicks "Reset to Defaults."
 DEFAULT_CONFIG = {
     "client_id": "",
-    "client_secret": "",
-    "redirect_port": 8888,
     "start_on_boot": False,
     "start_minimized": True,
     "keybinds": {
@@ -44,7 +42,7 @@ DEFAULT_CONFIG = {
 
 def _ensure_appdata_dir():
     """
-    Purpose: Makes sure %APPDATA%\Keyify exists before any read/write attempt.
+    Purpose: Makes sure %APPDATA%/Keyify exists before any read/write attempt.
     Parameters: None.
     Returns: None.
 
@@ -87,6 +85,15 @@ def load_config():
     except (json.JSONDecodeError, OSError):
         # Corrupted file: fall back to defaults and overwrite the bad file.
         save_config(config)
+        return config
+
+    if "client_secret" in saved:
+        # Written by v1.0.1 and earlier. PKCE login doesn't need the secret, so
+        # remove it from disk.
+        try:
+            save_config(config)
+        except OSError:
+            pass  # File is locked or read-only; the next launch tries again.
 
     return config
 
