@@ -17,7 +17,6 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 import config as config_module
 import port_utils
-import startup
 from spotify_client import SpotifyController
 from hotkey_manager import register_all, shutdown as shutdown_hotkeys
 from tray import TrayIcon

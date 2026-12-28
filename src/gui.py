@@ -76,7 +76,9 @@ class SettingsWindow(tk.Tk):
 
         ttk.Label(frame, text="Client Secret:").grid(row=1, column=0, sticky="w", padx=5, pady=4)
         self.client_secret_var = tk.StringVar(value=self.config_data["client_secret"])
-        ttk.Entry(frame, textvariable=self.client_secret_var, width=40, show="*").grid(row=1, column=1, padx=5)
+        ttk.Entry(frame, textvariable=self.client_secret_var, width=40, show="*").grid(
+            row=1, column=1, padx=5
+        )
 
     def _build_keybinds_section(self):
         """

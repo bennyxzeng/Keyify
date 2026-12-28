@@ -3,7 +3,7 @@ config.py — Handles loading, saving, and resetting Keyify's persistent setting
 
 Purpose: Centralizes all user-configurable state (keybinds, Spotify credentials,
 startup toggles) so the rest of the app never touches the filesystem directly.
-Documentation: Settings live in %APPDATA%\Keyify\config.json as plaintext JSON.
+Documentation: Settings live in %APPDATA%/Keyify/config.json as plaintext JSON.
 Maintenance: If new settings fields are added later, DEFAULT_CONFIG should be
 updated and load_config() will automatically backfill missing keys on old files.
 """
@@ -44,7 +44,7 @@ DEFAULT_CONFIG = {
 
 def _ensure_appdata_dir():
     """
-    Purpose: Makes sure %APPDATA%\Keyify exists before any read/write attempt.
+    Purpose: Makes sure %APPDATA%/Keyify exists before any read/write attempt.
     Parameters: None.
     Returns: None.
 

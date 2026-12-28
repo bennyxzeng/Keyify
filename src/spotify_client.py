@@ -26,6 +26,7 @@ SCOPES = "user-modify-playback-state user-read-playback-state"
 MIN_INTERVAL_SECONDS = 0.35
 _last_call_times = {}
 
+
 def _is_restriction_error(exception):
     """
     Purpose: Detects Spotify's 403 "Restriction violated" error, which occurs
@@ -35,6 +36,7 @@ def _is_restriction_error(exception):
     Returns: bool — True if this is a restriction-violation error.
     """
     return exception.http_status == 403 and "restriction" in (exception.msg or "").lower()
+
 
 def _is_rate_limited(action_name):
     """
