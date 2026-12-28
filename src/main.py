@@ -3,8 +3,9 @@ main.py — Keyify entry point. Wires together config, Spotify auth, hotkeys,
 the tray icon, and the settings window.
 
 Purpose: The only file run directly (or compiled by Nuitka into Keyify.exe).
-Documentation: Startup flow: load config -> start tray icon -> build settings
-window -> connect to Spotify in the background -> register hotkeys.
+Documentation: Startup flow: stop if already running -> load config ->
+start tray icon -> build settings window -> connect to Spotify in the
+background -> register hotkeys.
 Maintenance: This file should stay thin — all real logic lives in the
 dedicated modules it imports.
 """
@@ -17,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__)))
 
 import config as config_module
 import login
+import single_instance
 import startup
 from connection import SpotifyConnection
 from hotkey_manager import register_all, shutdown as shutdown_hotkeys
@@ -64,6 +66,11 @@ def main():
     run() call blocks; Tkinter's mainloop owns the main thread, which is
     required for Tkinter to function correctly on Windows.
     """
+    if not single_instance.is_first_copy():
+        if "--minimized" not in sys.argv:  # Stay silent when Windows started it.
+            single_instance.tell_user_already_running()
+        return
+
     app_config = config_module.load_config()
     if app_config["start_on_boot"]:
         # Refreshes the saved path in case Keyify.exe moved, and repairs the

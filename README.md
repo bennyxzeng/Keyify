@@ -61,13 +61,14 @@ Keyify needs a Spotify Developer app in order to control your Spotify account wi
 ## Notes on Behavior
 
 - Keyify always targets **this computer's** Spotify app, even if another device (phone, speaker) is currently active — this keeps background control consistent with the app's purpose.
+- Only one copy of Keyify runs at a time. Opening it again just tells you it's already running.
 - If Spotify isn't open on this computer, Keyify will show a tray notification asking you to open it.
 - Volume changes are clamped between 0 and 100.
 - Closing the Settings window does **not** quit Keyify — it keeps running in the tray. Use **Quit Keyify** from the tray menu to fully exit.
 
 ## Upgrading from v1.0.1 or earlier
 
-1. Replace the old `Keyify.exe` with the new one and run it once. This also repairs the **Start Keyify when Windows starts** entry.
+1. Quit the old version from its tray icon, then replace the old `Keyify.exe` with the new one and run it once. This also repairs the **Start Keyify when Windows starts** entry.
 2. When the Settings window opens, click **Save Settings** and approve the login in your browser. This is needed once, because Keyify now logs in without a Client Secret. The old secret is deleted from your settings file.
 
 ## Troubleshooting & FAQ
