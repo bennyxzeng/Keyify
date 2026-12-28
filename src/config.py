@@ -26,8 +26,6 @@ CONFIG_PATH = os.path.join(APPDATA_DIR, "config.json")
 # used both on first run and when the user clicks "Reset to Defaults."
 DEFAULT_CONFIG = {
     "client_id": "",
-    "client_secret": "",
-    "redirect_port": 8888,
     "start_on_boot": False,
     "start_minimized": True,
     "keybinds": {
@@ -84,6 +82,10 @@ def load_config():
                 config["keybinds"].update(value)
             elif key in config:
                 config[key] = value
+        if "client_secret" in saved:
+            # Written by v1.0.1 and earlier. PKCE login doesn't need the
+            # secret, so remove it from disk.
+            save_config(config)
     except (json.JSONDecodeError, OSError):
         # Corrupted file: fall back to defaults and overwrite the bad file.
         save_config(config)

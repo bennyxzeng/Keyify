@@ -24,6 +24,20 @@ from global_hotkeys import (
 _action_bindings = {}
 
 
+def _keep_listening(action):
+    """
+    Purpose: Wraps an action so an unexpected error can't escape it. The
+    library calls actions on its only listener thread, so one unhandled error
+    would silently disable every hotkey until Keyify restarts.
+    """
+    def run():
+        try:
+            action()
+        except Exception as e:
+            print(f"Hotkey action failed: {e}")
+    return run
+
+
 def register_all(config, controller, on_conflict_error=None):
     """
     Purpose: Clears any existing hotkeys and re-registers every action from
@@ -58,7 +72,7 @@ def register_all(config, controller, on_conflict_error=None):
     for action_name, keybind_str in config["keybinds"].items():
         action_func = method_map[action_name]
         try:
-            register_hotkey(keybind_str, action_func, None)
+            register_hotkey(keybind_str, _keep_listening(action_func), None)
             _action_bindings[action_name] = keybind_str
         except Exception as e:
             print(f"Failed to register hotkey '{keybind_str}' for {action_name}: {e}")

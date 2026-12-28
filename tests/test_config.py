@@ -38,3 +38,11 @@ def test_resetting_keybinds_keeps_other_settings():
     config.reset_keybinds_to_default(settings)
     assert settings["client_id"] == "abc"
     assert settings["keybinds"] == config.DEFAULT_CONFIG["keybinds"]
+
+
+def test_old_client_secret_is_removed_from_disk(temp_config):
+    temp_config.write_text(json.dumps({"client_id": "abc", "client_secret": "hunter2"}))
+    loaded = config.load_config()
+    assert loaded["client_id"] == "abc"
+    assert "client_secret" not in loaded
+    assert "hunter2" not in temp_config.read_text()
