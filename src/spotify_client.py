@@ -34,8 +34,8 @@ _EXPIRED_LOGIN_ERRORS = ("invalid_grant", "invalid_client")
 
 
 def _is_offline(error):
-    # Not the builtin ConnectionError: requests raises its own, unrelated class.
-    return isinstance(error, (requests.ConnectionError, requests.Timeout))
+    # Not the builtin ConnectionError: requests raises its own, unrelated classes.
+    return isinstance(error, requests.RequestException)
 
 
 def _is_restriction_error(exception):
@@ -106,7 +106,11 @@ class SpotifyController:
         """
         self.notify = notify_callback
         self.sp = spotipy.Spotify(
-            auth_manager=auth_manager, requests_timeout=REQUEST_TIMEOUT_SECONDS
+            auth_manager=auth_manager,
+            requests_timeout=REQUEST_TIMEOUT_SECONDS,
+            # By default Spotipy sleeps for as long as Spotify asks when rate
+            # limited, which would block every hotkey. Report it instead.
+            status_retries=0,
         )
 
     def verify(self):

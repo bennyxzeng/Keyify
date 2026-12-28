@@ -235,18 +235,25 @@ class SettingsWindow(tk.Tk):
             return
 
         self.connection.refresh_hotkeys()  # New keybinds work without waiting to connect.
-        self.save_button.config(text="Connecting...", state="disabled")
+        self.save_button.config(text="Cancel Login", command=self._cancel_login)
         self.connection.save_and_connect(
             self.config_data["client_id"],
             on_done=lambda error: self.after(0, self._on_connect_done, error),
         )
+
+    def _cancel_login(self):
+        """Purpose: Lets the user correct a wrong Client ID without waiting for the timeout."""
+        self.save_button.config(text="Cancelling...", state="disabled")
+        self.connection.cancel_login()
 
     def _on_connect_done(self, error):
         """
         Purpose: Reports the result of Save Settings.
         Parameters: error (str or None) — why connecting failed, if it did.
         """
-        self.save_button.config(text="Save Settings", state="normal")
+        self.save_button.config(
+            text="Save Settings", command=self._save_settings, state="normal"
+        )
         if error is None:
             messagebox.showinfo("Keyify", "Settings saved.")
         else:

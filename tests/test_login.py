@@ -36,7 +36,7 @@ def test_login_completes_with_pkce_and_is_remembered(spotify, port):
         assert query["redirect_uri"] == "http://127.0.0.1:8888/callback"
         visit(port, code="the-code", state=query["state"])
 
-    login.log_in(auth, port=port, timeout=10, open_browser=browser)
+    login.log_in(auth, threading.Event(), port=port, timeout=10, open_browser=browser)
 
     # A new manager, as after a restart, needs no login.
     assert login.build_auth_manager("id").get_access_token() == "access"
@@ -51,8 +51,8 @@ def test_each_login_uses_a_new_one_time_secret(spotify, port):
         challenges.append(query["code_challenge"])
         visit(port, code="the-code", state=query["state"])
 
-    login.log_in(auth, port=port, timeout=10, open_browser=browser)
-    login.log_in(auth, port=port, timeout=10, open_browser=browser)
+    login.log_in(auth, threading.Event(), port=port, timeout=10, open_browser=browser)
+    login.log_in(auth, threading.Event(), port=port, timeout=10, open_browser=browser)
     assert challenges[0] != challenges[1]
 
 
@@ -67,7 +67,10 @@ def test_other_requests_are_ignored_while_waiting(spotify, port):
             visit(port, code="the-code", state=query["state"])
         threading.Thread(target=visits, daemon=True).start()
 
-    login.log_in(login.build_auth_manager("id"), port=port, timeout=10, open_browser=browser)
+    login.log_in(
+        login.build_auth_manager("id"), threading.Event(),
+        port=port, timeout=10, open_browser=browser,
+    )
 
 
 def test_declining_the_login_is_reported(spotify, port):
@@ -75,13 +78,34 @@ def test_declining_the_login_is_reported(spotify, port):
         visit(port, error="access_denied", state=spotify.approve_login(url)["state"])
 
     with pytest.raises(login.LoginFailed, match="cancelled"):
-        login.log_in(login.build_auth_manager("id"), port=port, timeout=10, open_browser=browser)
+        login.log_in(
+            login.build_auth_manager("id"), threading.Event(),
+            port=port, timeout=10, open_browser=browser,
+        )
 
 
 def test_closing_the_browser_does_not_wait_forever(spotify, port):
     with pytest.raises(login.LoginFailed, match="in time"):
         login.log_in(
-            login.build_auth_manager("id"), port=port, timeout=0.2, open_browser=lambda url: None
+            login.build_auth_manager("id"), threading.Event(),
+            port=port, timeout=0.2, open_browser=lambda url: None,
+        )
+
+
+def test_login_can_be_cancelled(spotify, port):
+    cancelled = threading.Event()
+    with pytest.raises(login.LoginFailed, match="cancelled"):
+        login.log_in(
+            login.build_auth_manager("id"), cancelled,
+            port=port, timeout=10, open_browser=lambda url: cancelled.set(),
+        )
+
+
+def test_missing_browser_is_reported_at_once(spotify, port):
+    with pytest.raises(login.LoginFailed, match="web browser"):
+        login.log_in(
+            login.build_auth_manager("id"), threading.Event(),
+            port=port, timeout=10, open_browser=lambda url: False,
         )
 
 
@@ -93,7 +117,8 @@ def test_busy_port_is_reported_without_opening_the_browser(spotify):
         busy_port = other_program.getsockname()[1]
         with pytest.raises(login.LoginFailed, match=f"port {busy_port}"):
             login.log_in(
-                login.build_auth_manager("id"), port=busy_port, open_browser=opened.append
+                login.build_auth_manager("id"), threading.Event(),
+                port=busy_port, open_browser=opened.append,
             )
     assert opened == []
 

@@ -82,13 +82,18 @@ def load_config():
                 config["keybinds"].update(value)
             elif key in config:
                 config[key] = value
-        if "client_secret" in saved:
-            # Written by v1.0.1 and earlier. PKCE login doesn't need the
-            # secret, so remove it from disk.
-            save_config(config)
     except (json.JSONDecodeError, OSError):
         # Corrupted file: fall back to defaults and overwrite the bad file.
         save_config(config)
+        return config
+
+    if "client_secret" in saved:
+        # Written by v1.0.1 and earlier. PKCE login doesn't need the secret, so
+        # remove it from disk.
+        try:
+            save_config(config)
+        except OSError:
+            pass  # File is locked or read-only; the next launch tries again.
 
     return config
 

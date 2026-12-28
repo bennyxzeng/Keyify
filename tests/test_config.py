@@ -46,3 +46,13 @@ def test_old_client_secret_is_removed_from_disk(temp_config):
     assert loaded["client_id"] == "abc"
     assert "client_secret" not in loaded
     assert "hunter2" not in temp_config.read_text()
+
+
+def test_unwritable_old_file_does_not_stop_keyify_from_starting(temp_config, monkeypatch):
+    temp_config.write_text(json.dumps({"client_id": "abc", "client_secret": "hunter2"}))
+
+    def locked(settings):
+        raise PermissionError()
+
+    monkeypatch.setattr(config, "save_config", locked)
+    assert config.load_config()["client_id"] == "abc"

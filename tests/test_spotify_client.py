@@ -1,3 +1,7 @@
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
 import pytest
 import requests
 
@@ -120,3 +124,31 @@ def test_an_error_inside_a_hotkey_does_not_reach_the_listener(hotkeys):
     assert len(hotkeys.registered) == len(ACTIONS)
     for press in hotkeys.registered.values():
         press()  # Must not raise.
+
+
+def test_rate_limit_is_reported_without_waiting(messages, monkeypatch):
+    """Uses a real server, because the waiting happens below FakeSpotify's level."""
+    class RateLimited(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(429)
+            self.send_header("Retry-After", "5")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    class SavedLogin:
+        def get_access_token(self, as_dict=False):
+            return "access"
+
+    monkeypatch.setattr(spotify_client, "_last_call_times", {})
+    with HTTPServer(("127.0.0.1", 0), RateLimited) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        controller = spotify_client.SpotifyController(SavedLogin(), messages.append)
+        controller.sp.prefix = f"http://127.0.0.1:{server.server_port}/"
+        started = time.monotonic()
+        controller.next_track()
+        server.shutdown()
+    assert time.monotonic() - started < 4
+    assert "rate limit" in messages[0]

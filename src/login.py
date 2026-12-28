@@ -27,6 +27,7 @@ SCOPES = "user-modify-playback-state user-read-playback-state"
 REDIRECT_PORT = 8888
 REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback"
 LOGIN_TIMEOUT_SECONDS = 180
+CANCEL_CHECK_SECONDS = 0.5
 REQUEST_TIMEOUT_SECONDS = 10
 
 
@@ -114,8 +115,9 @@ class _CallbackHandler(BaseHTTPRequestHandler):
 
 class _CallbackServer(HTTPServer):
     # On Windows, address reuse would let Keyify "share" a port that another
-    # program already uses, and the login redirect could go to that program.
+    # program already uses, so a busy port would go unnoticed.
     allow_reuse_address = os.name != "nt"
+    timeout = CANCEL_CHECK_SECONDS
 
     def __init__(self, port, expected_state):
         super().__init__(("127.0.0.1", port), _CallbackHandler)
@@ -127,12 +129,14 @@ class _CallbackServer(HTTPServer):
         pass  # A dropped browser connection isn't worth reporting.
 
 
-def log_in(auth, port=REDIRECT_PORT, timeout=LOGIN_TIMEOUT_SECONDS, open_browser=webbrowser.open):
+def log_in(auth, cancelled, port=REDIRECT_PORT, timeout=LOGIN_TIMEOUT_SECONDS,
+           open_browser=webbrowser.open):
     """
     Purpose: Runs one browser login and saves the resulting token. Blocks until
     the user finishes, so never call it on the Tkinter or hotkey thread.
     Parameters:
         auth (SavedLoginPKCE) — from build_auth_manager().
+        cancelled (threading.Event) — set it to stop waiting for the browser.
         port (int), timeout (seconds), open_browser (callable) — changed in tests.
     Returns: None. Raises LoginFailed with a user-facing message.
     """
@@ -148,16 +152,18 @@ def log_in(auth, port=REDIRECT_PORT, timeout=LOGIN_TIMEOUT_SECONDS, open_browser
         )
     with server:
         auth.get_pkce_handshake_parameters()  # A fresh one-time secret.
-        open_browser(auth.get_authorize_url(state=state))
+        if open_browser(auth.get_authorize_url(state=state)) is False:
+            raise LoginFailed("Keyify couldn't open your web browser for the Spotify login.")
         deadline = time.monotonic() + timeout
         while server.code is None and server.error is None:
-            server.timeout = deadline - time.monotonic()
-            if server.timeout <= 0:
+            if cancelled.is_set():
+                raise LoginFailed("The Spotify login was cancelled.")
+            if time.monotonic() >= deadline:
                 raise LoginFailed(
                     "The Spotify login wasn't completed in time. If the browser showed an "
                     "error, check your Client ID and Redirect URI, then try again."
                 )
-            server.handle_request()
+            server.handle_request()  # Returns after server.timeout if nothing arrived.
     if server.code is None:
         raise LoginFailed("The Spotify login was cancelled.")
     auth.get_access_token(code=server.code, check_cache=False)

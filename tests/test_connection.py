@@ -30,12 +30,13 @@ def events():
 def connection(spotify, events, monkeypatch):
     monkeypatch.setattr(connection_module, "FIRST_RETRY_SECONDS", 0.02)
     return SpotifyConnection(
-        events.record("notify"), events.record("connected"), events.record("login needed")
+        events.record("notify"), events.record("connected"),
+        events.record("disconnected"), events.record("login needed"),
     )
 
 
 def forbid_browser(monkeypatch):
-    def log_in(auth):
+    def log_in(auth, cancelled):
         raise AssertionError("opened the browser")
     monkeypatch.setattr(login, "log_in", log_in)
 
@@ -101,20 +102,22 @@ def test_launch_without_a_client_id_does_nothing(connection, events):
 def test_save_logs_in_only_when_needed(connection, events, save_login, monkeypatch):
     logins = []
 
-    def log_in(auth):
+    def log_in(auth, cancelled):
         logins.append(auth.client_id)
         save_login(auth.client_id)
 
     monkeypatch.setattr(login, "log_in", log_in)
     for client_id in ("id", "id", "other"):
         connection.save_and_connect(client_id, events.record("done"))
+        if client_id == "other":
+            assert events.get() == ("disconnected",)
         assert events.get()[0] == "connected"
         assert events.get() == ("done", None)
     assert logins == ["id", "other"]
 
 
 def test_save_reports_a_failed_login(connection, events, monkeypatch):
-    def log_in(auth):
+    def log_in(auth, cancelled):
         raise login.LoginFailed("The Spotify login was cancelled.")
 
     monkeypatch.setattr(login, "log_in", log_in)
@@ -133,4 +136,30 @@ def test_save_while_offline_reports_it_and_keeps_trying(
     name, message = events.get()
     assert name == "done" and "internet" in message
     spotify.failure = None
+    assert events.get()[0] == "connected"
+
+
+def test_failed_switch_to_another_client_id_stops_using_the_old_account(
+    connection, events, save_login, monkeypatch
+):
+    def log_in(auth, cancelled):
+        raise login.LoginFailed("The Spotify login was cancelled.")
+
+    monkeypatch.setattr(login, "log_in", log_in)
+    save_login("old")
+    connection.start("old")
+    assert events.get()[0] == "connected"
+    connection.save_and_connect("new", events.record("done"))
+    assert events.get() == ("disconnected",)
+    assert events.get()[0] == "done"
+    assert connection.controller is None
+
+
+def test_unreadable_reply_during_launch_is_retried(connection, events, spotify, save_login):
+    save_login(expires_at=0)
+    spotify.token_failure = requests.exceptions.JSONDecodeError("bad", "<html>", 0)
+    connection.start("id")
+    with pytest.raises(queue.Empty):
+        events.queue.get(timeout=0.2)
+    spotify.token_failure = None
     assert events.get()[0] == "connected"

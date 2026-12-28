@@ -99,7 +99,7 @@ def main():
         settings_window_ref["window"].after(0, show_settings)
         notify("Please log in to Spotify: open Settings and click Save Settings.")
 
-    connection = SpotifyConnection(notify, register_hotkeys, ask_for_login)
+    connection = SpotifyConnection(notify, register_hotkeys, shutdown_hotkeys, ask_for_login)
 
     def show_settings():
         """Purpose: Opens (or focuses) the Tkinter settings window from the tray menu."""
